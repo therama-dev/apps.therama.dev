@@ -1,22 +1,11 @@
-// Read-only access to public reference data on the self-hosted Supabase backend
-// (schema "static" at https://api-v3.therama.dev). No login needed.
-// The publishable key is meant to be public; the backend only allows SELECT on this schema.
+// Read-only access to public reference data on https://apps-api.therama.dev.
 
-const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? 'https://api-v3.therama.dev';
-const SUPABASE_PUBLISHABLE_KEY =
-  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ??
-  'sb_publishable_TvfycUXoZ1whU1e-L8qhH-_PwN2YmxB';
+const APPS_API_URL = ((import.meta.env.VITE_APPS_API_URL as string | undefined) ?? 'https://apps-api.therama.dev').replace(/\/$/, '');
 
-async function selectStatic<T>(table: string, query: string): Promise<T[]> {
-  const url = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${table}?${query}`;
-  const response = await fetch(url, {
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      'Accept-Profile': 'static',
-    },
-  });
+async function getApi<T>(path: string): Promise<T> {
+  const response = await fetch(`${APPS_API_URL}${path}`);
   if (!response.ok) {
-    throw new Error(`API error (static.${table}): ${response.status} ${response.statusText}`);
+    throw new Error(`API error (${path}): ${response.status} ${response.statusText}`);
   }
   return response.json();
 }
@@ -42,10 +31,7 @@ interface SocialLinkRow {
 
 export async function getSocialLinks(): Promise<SocialLink[]> {
   try {
-    const rows = await selectStatic<SocialLinkRow>(
-      'social_links',
-      'select=id,platform,url,display_name,created_at&is_active=eq.true&order=sort_order.asc',
-    );
+    const rows = await getApi<SocialLinkRow[]>('/v1/social-links');
     return rows.map((r) => ({
       id: r.id,
       platform: r.platform,
@@ -71,9 +57,8 @@ export interface ProjectStatus {
 
 export async function getProjectStatuses(): Promise<ProjectStatus[]> {
   try {
-    const rows = await selectStatic<{ id: string; name: string; description: string | null; class: string | null }>(
-      'project_statuses',
-      'select=id,name,description,class',
+    const rows = await getApi<{ id: string; name: string; description: string | null; class: string | null }[]>(
+      '/v1/project-statuses',
     );
     return rows.map((r) => ({
       id: r.id,
@@ -130,12 +115,7 @@ interface ProjectRow {
 
 export async function getProjects(): Promise<Project[]> {
   try {
-    const rows = await selectStatic<ProjectRow>(
-      'projects',
-      'select=id,title,description,technologies,github_url,preview_url,image_web,image_mobile,status_id,' +
-        'current_version,is_public,readme_url,sort_order,last_deployed_at,' +
-        'project_statuses(name,class,description)&order=sort_order.asc',
-    );
+    const rows = await getApi<ProjectRow[]>('/v1/projects');
     return rows.map((r) => ({
       id: r.id,
       title: r.title,
@@ -187,8 +167,7 @@ export function assetUrl(path: string): string | null {
   return `${CDN_BASE}/${encodePath(cleanPath(path))}`;
 }
 
-/** Same asset in Supabase Storage: fallback when the CDN can't be reached (or CORS blocks a fetch). */
+/** Fallback URL helper (now points directly to CDN since Supabase Storage is retired). */
 export function storageAssetUrl(path: string): string | null {
-  if (!path) return null;
-  return `${SUPABASE_URL.replace(/\/$/, '')}/storage/v1/object/public/uploads/${encodePath(cleanPath(path))}`;
+  return assetUrl(path);
 }

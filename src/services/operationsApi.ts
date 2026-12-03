@@ -9,14 +9,9 @@
  * deployment rows carry a project status *name* that the badge resolves.
  */
 
-export const API_BASE = 'https://api.therama.dev/functions/v1';
-
-// Self-hosted Supabase (read-only public schema). Same defaults as staticApi.ts.
-const SUPABASE_URL =
-  (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? 'https://api-v3.therama.dev';
-const SUPABASE_PUBLISHABLE_KEY =
-  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ??
-  'sb_publishable_TvfycUXoZ1whU1e-L8qhH-_PwN2YmxB';
+const APPS_API_URL = (
+  (import.meta.env.VITE_APPS_API_URL as string | undefined) ?? 'https://apps-api.therama.dev'
+).replace(/\/$/, '');
 
 /* -------------------------------------------------------------------------- */
 /* Deployment history                                                         */
@@ -103,20 +98,10 @@ const DEPLOYMENT_COLUMNS = [
  * still bounding the payload if the sync ever backfills a lot more.
  */
 export async function fetchDeploymentHistory(projectId?: string): Promise<Deployment[]> {
-  const params = new URLSearchParams({
-    select: DEPLOYMENT_COLUMNS,
-    order: 'deployment_time.desc',
-    limit: '500',
-  });
-  if (projectId) params.set('project_id', `eq.${projectId}`);
+  const params = new URLSearchParams({ limit: '500' });
+  if (projectId) params.set('project_id', projectId);
 
-  const url = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/v_project_deployments?${params.toString()}`;
-  const response = await fetch(url, {
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      'Accept-Profile': DEPLOYMENTS_SCHEMA,
-    },
-  });
+  const response = await fetch(`${APPS_API_URL}/v1/deployments?${params.toString()}`);
   if (!response.ok) {
     throw new Error(
       `Unable to load deployment history (${response.status} ${response.statusText})`,
@@ -163,39 +148,27 @@ export interface VercelProject {
   last_production_success_at: string | null;
 }
 
-/** Shared read helper for the `deployments` schema views. */
-async function selectDeployments<T>(view: string, query: string): Promise<T[]> {
-  const url = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/${view}?${query}`;
-  const response = await fetch(url, {
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      'Accept-Profile': DEPLOYMENTS_SCHEMA,
-    },
-  });
+/** Shared read helper for deployments endpoints on apps-api.therama.dev. */
+async function getDeploymentsApi<T>(path: string): Promise<T[]> {
+  const response = await fetch(`${APPS_API_URL}${path}`);
   if (!response.ok) {
-    throw new Error(`Unable to load ${view} (${response.status} ${response.statusText})`);
+    throw new Error(`Unable to load ${path} (${response.status} ${response.statusText})`);
   }
   return response.json() as Promise<T[]>;
 }
 
 /** Per-project deployment totals, busiest first. */
 export function fetchProjectDeploymentSummaries(): Promise<ProjectDeploymentSummary[]> {
-  return selectDeployments<ProjectDeploymentSummary>(
-    'v_project_deployment_summary',
-    'select=*&order=total_deployments.desc,project_name.asc',
-  );
+  return getDeploymentsApi<ProjectDeploymentSummary>('/v1/deployment-summaries');
 }
 
 /** Every Vercel project, including the ones not yet mapped to the portfolio. */
 export function fetchVercelProjects(): Promise<VercelProject[]> {
-  return selectDeployments<VercelProject>(
-    'v_vercel_projects',
-    'select=*&order=total_deployments.desc,vercel_project_name.asc',
-  );
+  return getDeploymentsApi<VercelProject>('/v1/vercel-projects');
 }
 
 /* -------------------------------------------------------------------------- */
-/* Project statuses (edge function, used by the deployment dialog)             */
+/* Project statuses                                                           */
 /* -------------------------------------------------------------------------- */
 
 export interface EdgeProjectStatus {
@@ -205,20 +178,9 @@ export interface EdgeProjectStatus {
   class: string;
 }
 
-export interface EdgeStatusResponse {
-  statuses?: EdgeProjectStatus[];
-}
-
-/** `GET /get-project-statuses` — returns `{ statuses: [...] }`. */
+/** `GET /v1/project-statuses` */
 export async function fetchEdgeProjectStatuses(): Promise<EdgeProjectStatus[]> {
-  const response = await fetch(`${API_BASE}/get-project-statuses`);
-  if (!response.ok) {
-    throw new Error(
-      `Unable to load project statuses (${response.status} ${response.statusText})`,
-    );
-  }
-  const data = (await response.json()) as EdgeStatusResponse;
-  return data.statuses ?? [];
+  return getDeploymentsApi<EdgeProjectStatus>('/v1/project-statuses');
 }
 
 /* -------------------------------------------------------------------------- */
